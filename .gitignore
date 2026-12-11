@@ -1,26 +1,8 @@
-# Dependencies & build output
 node_modules/
-dist/
 build/
-
-# Environment / secrets — never commit these
-.env
-.env.local
-**/.env
-!**/.env.example
-
-# Logs
-*.log
-
-# Uploads (runtime, per-environment)
-backend/uploads/
-
-# Local databases
-*.db
-*.sqlite
-
-# OS/editor
+dist/
+coverage/
 .DS_Store
-Thumbs.db
-.vscode/
-.idea/
+*.log
+.env*
+!.env.example

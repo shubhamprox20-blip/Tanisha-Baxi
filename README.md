@@ -1,65 +1,68 @@
-# Tanesha Baxi — Fashion House E-commerce
+# Tanesha Baxi — Demi-Couture E-Commerce & Atelier Operations
 
-Productionized full-stack rebuild of the Tanesha Baxi storefront.
+Full-stack TypeScript web application built with **React 19 + Vite** on the frontend and **Express + PostgreSQL (Neon) + Firebase Auth/Firestore + Cloudflare R2 + Razorpay** on a unified Node.js server.
 
-- **`frontend/`** — React + Vite SPA. A pixel-faithful port of the original design
-  (the finalized CSS is preserved verbatim per page and loaded only while that page is
-  mounted). Storefront, product detail, profile, and the admin dashboard/inventory/clients.
-- **`backend/`** — Express + TypeScript API on **PostgreSQL** (`pg`). Real cookie-session
-  auth (bcrypt + JWT), role-based admin access, Zod validation, central error handling,
-  helmet/CORS/rate-limiting, and a correct Razorpay order + webhook flow.
+## Prerequisites
 
-The legacy Flask app (`app.py`, the `*.html` files, `scriptforyou.js`, `inventory.db`) is
-kept for reference only and should be removed once the new stack is verified in production.
+- **Node.js 22+** (check with `node -v`) and **npm** (`npm -v`)
+- **Optional external accounts** (the app works with Neon PostgreSQL, Cloudflare R2, Firebase, and Razorpay; if `DATABASE_URL` is omitted locally, it falls back to a seeded in-memory demo store)
 
-## Local development
+## Run Locally from Downloaded ZIP
 
-Prerequisites: Node 18+, and a PostgreSQL 15+ database — either a free
-[Neon](https://neon.tech) project (easiest; same as production) or a local instance.
+1. **Extract the ZIP** and open a terminal inside the extracted project folder (where `package.json` is located).
 
-```bash
-# 1. Database — a Neon project, or locally via Docker
-docker run -d --name tanesha-pg \
-  -e POSTGRES_PASSWORD=apppw -e POSTGRES_USER=tanesha_app \
-  -e POSTGRES_DB=tanesha_shop \
-  -p 5433:5432 postgres:16
+2. **Install dependencies:**
 
-# 2. Backend
-cd backend
-cp .env.example .env          # fill DATABASE_URL, JWT_SECRET, RAZORPAY_* (test keys ok locally)
-npm install
-npm run migrate               # create the schema
-npm run seed                  # 12 products + an admin (from SEED_ADMIN_* in .env)
-npm run dev                   # http://localhost:5000
+   ```bash
+   npm install
+   ```
 
-# 3. Frontend (new terminal)
-cd frontend
-cp .env.example .env          # leave VITE_API_BASE empty for the dev proxy
-npm install
-npm run dev                   # http://localhost:5173  (proxies /api + /uploads to :5000)
-```
+3. **Create your `.env` file** from `.env.example`:
 
-Open http://localhost:5173. Sign in with the seeded admin to reach `/admin`, `/inventory`,
-`/clients`.
+   - **macOS / Linux:**
+     ```bash
+     cp .env.example .env
+     ```
+   - **Windows PowerShell:**
+     ```powershell
+     Copy-Item .env.example .env
+     ```
 
-## Scripts
+4. **Add your credentials inside `.env`:**
 
-**backend:** `dev`, `build`, `start`, `migrate`, `seed`, `migrate:prod`, `seed:prod`,
-`typecheck`, `lint`, `test`
-**frontend:** `dev`, `build`, `preview`, `typecheck`
+   - `JWT_SECRET` — set any long random secret string.
+   - `DATABASE_URL` — your Neon / PostgreSQL connection string (leave empty to use local in-memory sample data).
+   - `RAZORPAY_KEY_ID` & `RAZORPAY_KEY_SECRET` — use `rzp_test_...` for test payments or `rzp_live_...` for live payments.
+   - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY`, `CLOUDFLARE_R2_BUCKET` — Cloudflare R2 credentials for storing & serving product WebP images.
+   - `SEED_ADMIN_EMAIL` & `SEED_ADMIN_PASSWORD` — credentials for your admin login.
 
-The `:prod` variants run the compiled `dist/` build instead of `tsx`, for environments
-without devDependencies.
+5. **Initialize a brand-new empty PostgreSQL database (skip if using your existing Neon database):**
 
-## Deployment
+   ```bash
+   npx tsx backend/db/migrate.ts
+   npx tsx backend/db/seed.ts
+   ```
 
-Static frontend on GoDaddy cPanel, Express API on **Render**, database on **Neon**
-(Postgres). See [DEPLOY.md](DEPLOY.md) for the full guide, including the Razorpay webhook
-config and Render's free-tier caveats.
+6. **Start the local server:**
 
-## Security notes
+   ```bash
+   npm run dev
+   ```
 
-- Passwords are bcrypt-hashed; **no endpoint ever returns password data**.
-- Admin routes require an authenticated user with `role = 'admin'` (not a shared header).
-- Order amounts are always computed server-side from the DB — never trusted from the client.
-- Rotate the Razorpay keys that were previously committed to the old root `.env`.
+7. **Open in your browser:**
+   - **Storefront:** [http://localhost:3000](http://localhost:3000)
+   - **Admin Dashboard:** [http://localhost:3000/admin](http://localhost:3000/admin)
+   - **Admin Inventory & Sequence:** [http://localhost:3000/inventory](http://localhost:3000/inventory)
+   - **Admin Clients & Orders:** [http://localhost:3000/clients](http://localhost:3000/clients)
+
+## Useful Scripts
+
+- `npm run dev` — Run the Express API + Vite frontend together on port `3000`
+- `npm run build` — Build the production frontend bundle into `dist/`
+- `npm run start` — Start the server (set `NODE_ENV=production` after `npm run build` to serve `dist/`)
+- `npm run lint` — Run TypeScript type checking (`tsc --noEmit`)
+
+## Notes for Local Testing
+
+- **Google Sign-In on `localhost`:** Firebase includes `localhost` as an authorized domain by default. If you see an `auth/unauthorized-domain` error, verify `localhost` is added under **Firebase Console → Authentication → Settings → Authorized domains**.
+- **Razorpay Test vs. Live Mode:** Keys starting with `rzp_test_` always run in Test Mode; replace with `rzp_live_` keys (from a KYC-activated Razorpay account) to accept live payments.

@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Google customer account profile and saved delivery address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 190
+        },
+        "firstName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lastName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "house": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "street": {
+          "type": "string",
+          "maxLength": 190
+        },
+        "landmark": {
+          "type": "string",
+          "maxLength": 190
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "firstName",
+        "lastName",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Order placed by an authenticated Google customer, stored under their user account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "backendOrderId": {
+          "type": "number"
+        },
+        "razorpayOrderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "clientEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 190
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "clientPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "shippingAddress": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "amountPaise": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid", "cancelled"]
+        },
+        "dispatchStatus": {
+          "type": "string",
+          "enum": ["pending", "processing", "dispatched", "delivered"]
+        },
+        "items": {
+          "type": "array",
+          "description": "Line items included in the order (max 20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "backendOrderId",
+        "clientEmail",
+        "clientName",
+        "clientPhone",
+        "shippingAddress",
+        "amountPaise",
+        "currency",
+        "status",
+        "dispatchStatus",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile & saved shipping address keyed by Google Auth UID."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Orders placed under the customer's Google Auth UID."
+    },
+    "/test/{docId}": {
+      "schema": "ConnectionTest",
+      "description": "Health-check document used on startup to verify Firestore connectivity."
+    }
+  }
+}

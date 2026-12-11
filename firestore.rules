@@ -1,0 +1,195 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Primitives & Hardening Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'shubhampancholi0220@gmail.com'
+      );
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'email', 'firstName', 'lastName', 'role', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'firstName', 'lastName', 'phone',
+        'house', 'street', 'landmark', 'city', 'state', 'pincode', 'country',
+        'role', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string &&
+      data.uid.size() >= 1 &&
+      data.uid.size() <= 128 &&
+      data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      isNonEmptyStr(data.email, 190) &&
+      isNonEmptyStr(data.firstName, 80) &&
+      isOptionalStr(data.lastName, 80) &&
+      (!('phone' in data) || isOptionalStr(data.phone, 30)) &&
+      (!('house' in data) || isOptionalStr(data.house, 120)) &&
+      (!('street' in data) || isOptionalStr(data.street, 190)) &&
+      (!('landmark' in data) || isOptionalStr(data.landmark, 190)) &&
+      (!('city' in data) || isOptionalStr(data.city, 120)) &&
+      (!('state' in data) || isOptionalStr(data.state, 120)) &&
+      (!('pincode' in data) || isOptionalStr(data.pincode, 20)) &&
+      (!('country' in data) || isOptionalStr(data.country, 80)) &&
+      data.role is string &&
+      data.role.size() <= 20 &&
+      data.role == 'customer' &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOrderRecord(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'backendOrderId', 'clientEmail', 'clientName', 'clientPhone',
+        'shippingAddress', 'amountPaise', 'currency', 'status', 'dispatchStatus',
+        'items', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'backendOrderId', 'razorpayOrderId', 'clientEmail', 'clientName',
+        'clientPhone', 'shippingAddress', 'amountPaise', 'currency', 'status',
+        'dispatchStatus', 'items', 'createdAt', 'updatedAt'
+      ]) &&
+      data.userId is string &&
+      data.userId.size() >= 1 &&
+      data.userId.size() <= 128 &&
+      data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.userId == userId &&
+      data.backendOrderId is number &&
+      data.backendOrderId >= 1 &&
+      (!('razorpayOrderId' in data) || isOptionalStr(data.razorpayOrderId, 128)) &&
+      isNonEmptyStr(data.clientEmail, 190) &&
+      isNonEmptyStr(data.clientName, 160) &&
+      isNonEmptyStr(data.clientPhone, 30) &&
+      isNonEmptyStr(data.shippingAddress, 600) &&
+      data.amountPaise is number &&
+      data.amountPaise > 0 &&
+      data.currency is string &&
+      data.currency.size() <= 10 &&
+      data.currency == 'INR' &&
+      data.status is string &&
+      data.status.size() <= 20 &&
+      data.status in ['pending', 'paid', 'cancelled'] &&
+      data.dispatchStatus is string &&
+      data.dispatchStatus.size() <= 20 &&
+      data.dispatchStatus in ['pending', 'processing', 'dispatched', 'delivered'] &&
+      data.items is list &&
+      data.items.size() >= 1 &&
+      data.items.size() <= 20 &&
+      data.items[0] is map &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 4. Connection Health Probe
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // 5. Admin Registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isOwner(adminUid);
+      allow list, write: if false;
+    }
+
+    // 6. User Profiles & Nested Google Account Orders (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'firstName', 'lastName', 'phone',
+          'house', 'street', 'landmark', 'city', 'state', 'pincode', 'country',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(orderId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidOrderRecord(incoming(), userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isAdmin() &&
+          isValidId(userId) &&
+          isValidId(orderId) &&
+          isValidOrderRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().backendOrderId == existing().backendOrderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existing().dispatchStatus != 'delivered' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['dispatchStatus', 'status', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

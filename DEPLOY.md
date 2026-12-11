@@ -11,11 +11,11 @@ GoDaddy cPanel cannot run the Express API — the plan has no working "Setup
 Node.js App", and installing Node by hand on the box is not a maintainable
 path. So the three pieces are split:
 
-| Piece | Host | Why |
-| --- | --- | --- |
+| Piece               | Host                         | Why                                                             |
+| ------------------- | ---------------------------- | --------------------------------------------------------------- |
 | Storefront (static) | GoDaddy cPanel `public_html` | Already paid for; static files are all cPanel needs to do well. |
-| API (Express) | **Render** | Real Node runtime, deploys from git. |
-| Database | **Neon** (Postgres) | Managed, free tier, reachable from anywhere. |
+| API (Express)       | **Render**                   | Real Node runtime, deploys from git.                            |
+| Database            | **Neon** (Postgres)          | Managed, free tier, reachable from anywhere.                    |
 
 The API being on a different origin than the storefront is already handled: the
 session cookie is issued `SameSite=None; Secure` whenever `COOKIE_SECURE=true`,
@@ -156,8 +156,8 @@ succeeds but I'm logged out on the next page" — the cookie is rejected by CORS
 ### The ₹5,00,000 per-order ceiling
 
 Razorpay refuses any single order above **₹5,00,000** (verified against the test
-API: 50000000 paise succeeds, 50000100 fails with *"Amount exceeds maximum
-amount allowed"*). This is not theoretical for a couture catalogue — the 12
+API: 50000000 paise succeeds, 50000100 fails with _"Amount exceeds maximum
+amount allowed"_). This is not theoretical for a couture catalogue — the 12
 seeded products total ₹5,63,500, so a full cart breaches it.
 
 The API now checks this before calling Razorpay and returns a clear `400`
