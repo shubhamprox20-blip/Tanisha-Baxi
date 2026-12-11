@@ -59,5 +59,10 @@
   "allowScripts": {
     "esbuild@0.28.1": true,
     "esbuild@0.21.5": true
+  },
+  "overrides": {
+    "jwks-rsa": {
+      "jose": "4.15.9"
+    }
   }
 }
