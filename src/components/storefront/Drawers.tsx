@@ -12,6 +12,7 @@ export function Drawers({ cartOpen, favsOpen, onClose }: DrawersProps) {
   const {
     cart,
     favorites,
+    updateCartQuantity,
     removeFromCart,
     toggleFavorite,
     addToCart,
@@ -42,6 +43,7 @@ export function Drawers({ cartOpen, favsOpen, onClose }: DrawersProps) {
           ) : (
             cart.map((item) => {
               const info = getImageInfo(item.img);
+              const qty = item.quantity || 1;
               return (
                 <div className="drawer-item" key={item.id}>
                   <div
@@ -76,17 +78,44 @@ export function Drawers({ cartOpen, favsOpen, onClose }: DrawersProps) {
                   <div className="drawer-item-details">
                     <h4 className="drawer-item-name">{item.name}</h4>
                     <div className="drawer-item-price">
-                      {item.quantity || 1} × ₹
-                      {item.price.toLocaleString("en-IN")}
+                      {qty} × ₹{item.price.toLocaleString("en-IN")}
                     </div>
                   </div>
                   <div className="drawer-item-actions">
-                    <span
+                    <div
+                      className="drawer-qty-control"
+                      role="group"
+                      aria-label={`Quantity for ${item.name}`}
+                    >
+                      <button
+                        type="button"
+                        className="drawer-qty-btn"
+                        aria-label={
+                          qty <= 1
+                            ? `Remove ${item.name}`
+                            : `Decrease quantity of ${item.name}`
+                        }
+                        onClick={() => updateCartQuantity(item.id, qty - 1)}
+                      >
+                        −
+                      </button>
+                      <span className="drawer-qty-val">{qty}</span>
+                      <button
+                        type="button"
+                        className="drawer-qty-btn"
+                        aria-label={`Increase quantity of ${item.name}`}
+                        onClick={() => updateCartQuantity(item.id, qty + 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <button
+                      type="button"
                       className="drawer-item-remove"
                       onClick={() => removeFromCart(item.id)}
                     >
                       Remove
-                    </span>
+                    </button>
                   </div>
                 </div>
               );

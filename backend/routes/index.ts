@@ -127,6 +127,12 @@ router.post(
   asyncHandler(cart.addToCart),
 );
 router.post(
+  "/cart/update",
+  requireAuth,
+  validateBody(schema.cartUpdateSchema),
+  asyncHandler(cart.updateCartQuantity),
+);
+router.post(
   "/cart/remove",
   requireAuth,
   validateBody(schema.favoriteSchema),

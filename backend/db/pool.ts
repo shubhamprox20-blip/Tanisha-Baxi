@@ -767,7 +767,11 @@ function memQuery(
       (c) => c.user_id === uid && c.product_id === pid,
     );
     if (existing) {
-      existing.quantity += qty;
+      if (s.includes("DO UPDATE SET quantity = EXCLUDED.quantity")) {
+        existing.quantity = qty;
+      } else {
+        existing.quantity += qty;
+      }
     } else {
       mem.cart.push({
         id: ++mem.seq.cart,

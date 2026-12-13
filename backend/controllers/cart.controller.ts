@@ -53,6 +53,40 @@ export async function addToCart(req: Request, res: Response): Promise<void> {
   res.json({ status: "success", message: "Added to cart" });
 }
 
+export async function updateCartQuantity(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const userId = req.user!.sub;
+  const { product_id, quantity } = req.body as {
+    product_id: number;
+    quantity: number;
+  };
+
+  if (quantity <= 0) {
+    await execute("DELETE FROM cart WHERE user_id = $1 AND product_id = $2", [
+      userId,
+      product_id,
+    ]);
+    res.json({ status: "success", message: "Removed from cart" });
+    return;
+  }
+
+  const product = await query<{ id: number }>(
+    "SELECT id FROM products WHERE id = $1",
+    [product_id],
+  );
+  if (product.length === 0) throw ApiError.notFound("Product not found");
+
+  await execute(
+    `INSERT INTO cart (user_id, product_id, quantity) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, product_id)
+     DO UPDATE SET quantity = EXCLUDED.quantity`,
+    [userId, product_id, quantity],
+  );
+  res.json({ status: "success", message: "Cart updated" });
+}
+
 export async function removeFromCart(
   req: Request,
   res: Response,

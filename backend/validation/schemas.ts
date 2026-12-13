@@ -103,6 +103,11 @@ export const cartItemSchema = z.object({
   quantity: z.coerce.number().int().positive().max(99).optional(),
 });
 
+export const cartUpdateSchema = z.object({
+  product_id: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().int().min(0).max(99),
+});
+
 export const favoriteSchema = z.object({
   product_id: z.coerce.number().int().positive(),
 });

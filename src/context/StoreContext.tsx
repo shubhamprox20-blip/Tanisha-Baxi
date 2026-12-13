@@ -72,6 +72,7 @@ interface StoreContextValue {
   cartCount: number;
   favCount: number;
   addToCart: (productId: number, size: string) => void;
+  updateCartQuantity: (productId: number, quantity: number) => void;
   removeFromCart: (productId: number) => void;
   toggleFavorite: (productId: number) => void;
   /** Start checkout (collects shipping address, then places order / opens Razorpay). */
@@ -238,6 +239,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
     },
     [requireLogin, refreshCart],
+  );
+
+  const updateCartQuantity = useCallback(
+    async (productId: number, quantity: number) => {
+      const nextQty = Math.max(0, Math.min(99, Math.trunc(quantity)));
+      setCart((prev) =>
+        nextQty <= 0
+          ? prev.filter((item) => item.id !== productId)
+          : prev.map((item) =>
+              item.id === productId ? { ...item, quantity: nextQty } : item,
+            ),
+      );
+      try {
+        await api.post("/cart/update", {
+          product_id: productId,
+          quantity: nextQty,
+        });
+        await refreshCart();
+      } catch (e) {
+        await refreshCart();
+        showToast((e as Error).message, "error");
+      }
+    },
+    [refreshCart],
   );
 
   const removeFromCart = useCallback(
@@ -538,6 +563,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     cartCount,
     favCount: favorites.length,
     addToCart,
+    updateCartQuantity,
     removeFromCart,
     toggleFavorite,
     checkout,
