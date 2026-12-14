@@ -11,7 +11,7 @@ import {
 import { cloudflareConfigured, env } from "../config/env.js";
 import { ApiError } from "../utils/ApiError.js";
 
-export type MediaFolder = "products" | "hero";
+export type MediaFolder = "products" | "hero" | "about";
 
 export interface StoredMediaObject {
   key: string;
@@ -277,12 +277,20 @@ export function resolveStoredImageUrl(entry: string): string {
         const clean = sanitizeMediaKey(trimmed.slice("/uploads/".length));
         if (clean) return `${publicBase}/${encodeKeyForUrl(clean.key)}`;
       }
-      // Bare R2 keys stored directly like "products/gown.webp" or "hero/banner.jpg"
-      if (trimmed.startsWith("products/") || trimmed.startsWith("hero/")) {
+      // Bare R2 keys stored directly like "products/gown.webp", "hero/banner.jpg", or "about/brand.webp"
+      if (
+        trimmed.startsWith("products/") ||
+        trimmed.startsWith("hero/") ||
+        trimmed.startsWith("about/")
+      ) {
         const clean = sanitizeMediaKey(trimmed);
         if (clean) return `${publicBase}/${encodeKeyForUrl(clean.key)}`;
       }
-    } else if (trimmed.startsWith("products/") || trimmed.startsWith("hero/")) {
+    } else if (
+      trimmed.startsWith("products/") ||
+      trimmed.startsWith("hero/") ||
+      trimmed.startsWith("about/")
+    ) {
       const clean = sanitizeMediaKey(trimmed);
       if (clean) return `/api/media/${encodeKeyForUrl(clean.key)}`;
     }

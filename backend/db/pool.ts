@@ -398,6 +398,8 @@ const mem = {
   ] as MemTraffic[],
   siteSettings: {
     hero_image_url: null as string | null,
+    about_brand_image_url: null as string | null,
+    about_founder_image_url: null as string | null,
     hero_title: null as string | null,
     hero_subtitle: null as string | null,
     hero_sublabel: null as string | null,
@@ -1119,6 +1121,20 @@ function memQuery(
     mem.siteSettings.updated_at = nowIso();
     return { rowCount: 1, rows: [] };
   }
+  if (s.startsWith("UPDATE site_settings SET about_brand_image_url = $1")) {
+    mem.siteSettings.about_brand_image_url = params[0]
+      ? String(params[0])
+      : null;
+    mem.siteSettings.updated_at = nowIso();
+    return { rowCount: 1, rows: [] };
+  }
+  if (s.startsWith("UPDATE site_settings SET about_founder_image_url = $1")) {
+    mem.siteSettings.about_founder_image_url = params[0]
+      ? String(params[0])
+      : null;
+    mem.siteSettings.updated_at = nowIso();
+    return { rowCount: 1, rows: [] };
+  }
   if (s.startsWith("UPDATE site_settings SET hero_title = $1")) {
     mem.siteSettings.hero_title = params[0] ? String(params[0]) : null;
     mem.siteSettings.hero_subtitle = params[1] ? String(params[1]) : "";
@@ -1135,6 +1151,8 @@ function memQuery(
       rows: [
         {
           hero_image_url: mem.siteSettings.hero_image_url,
+          about_brand_image_url: mem.siteSettings.about_brand_image_url,
+          about_founder_image_url: mem.siteSettings.about_founder_image_url,
           hero_title: mem.siteSettings.hero_title,
           hero_subtitle: mem.siteSettings.hero_subtitle,
           hero_sublabel: mem.siteSettings.hero_sublabel,

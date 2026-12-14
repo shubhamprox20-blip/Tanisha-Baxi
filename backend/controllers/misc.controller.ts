@@ -205,6 +205,8 @@ async function ensureHeroColumns(): Promise<void> {
   try {
     await execute(
       `ALTER TABLE site_settings
+         ADD COLUMN IF NOT EXISTS about_brand_image_url TEXT,
+         ADD COLUMN IF NOT EXISTS about_founder_image_url TEXT,
          ADD COLUMN IF NOT EXISTS hero_title TEXT,
          ADD COLUMN IF NOT EXISTS hero_subtitle TEXT,
          ADD COLUMN IF NOT EXISTS hero_sublabel TEXT,
@@ -219,6 +221,159 @@ async function ensureHeroColumns(): Promise<void> {
   } catch {
     // Allow fallback to read-only if column already exists or schema permissions restrict DDL
   }
+}
+
+type AboutImageTarget = "brand" | "founder";
+
+function parseAboutTarget(raw: unknown): AboutImageTarget {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val === "brand" || val === "founder") return val;
+  throw ApiError.badRequest(
+    'Invalid target image slot. Expected "brand" or "founder".',
+  );
+}
+
+interface AboutImagesRow {
+  about_brand_image_url: string | null;
+  about_founder_image_url: string | null;
+}
+
+export async function getAboutImages(
+  _req: Request,
+  res: Response,
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  const cached = getCached<{
+    brand_image_url: string | null;
+    founder_image_url: string | null;
+  }>("about:images");
+  if (cached) {
+    res.json({ status: "success", data: cached });
+    return;
+  }
+
+  await ensureHeroColumns();
+  const rows = await query<AboutImagesRow>(
+    `SELECT about_brand_image_url, about_founder_image_url
+       FROM site_settings
+      WHERE id = 1`,
+  );
+  const row = rows[0];
+  const data = {
+    brand_image_url: row?.about_brand_image_url
+      ? resolveStoredImageUrl(row.about_brand_image_url)
+      : null,
+    founder_image_url: row?.about_founder_image_url
+      ? resolveStoredImageUrl(row.about_founder_image_url)
+      : null,
+  };
+  setCached("about:images", data, 30_000);
+  res.json({ status: "success", data });
+}
+
+export async function uploadAboutImage(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (!req.file) throw ApiError.badRequest("No file uploaded");
+  if (isWebpOnlyRequested(req) && !isWebpBuffer(req.file.buffer)) {
+    throw ApiError.badRequest("Auto-WebP mode requires a valid WebP image.");
+  }
+
+  const target = parseAboutTarget((req.body as { target?: unknown })?.target);
+  await ensureHeroColumns();
+
+  const previousRows = await query<AboutImagesRow>(
+    `SELECT about_brand_image_url, about_founder_image_url
+       FROM site_settings
+      WHERE id = 1`,
+  );
+  const previousUrl =
+    target === "brand"
+      ? (previousRows[0]?.about_brand_image_url ?? null)
+      : (previousRows[0]?.about_founder_image_url ?? null);
+
+  const uploaded = await uploadToCloudflare(
+    req.file.buffer,
+    req.file.originalname,
+    "about",
+  );
+
+  if (target === "brand") {
+    await execute(
+      `UPDATE site_settings
+          SET about_brand_image_url = $1,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = 1`,
+      [uploaded.url],
+    );
+  } else {
+    await execute(
+      `UPDATE site_settings
+          SET about_founder_image_url = $1,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = 1`,
+      [uploaded.url],
+    );
+  }
+
+  if (previousUrl && previousUrl !== uploaded.url) {
+    void deleteFromCloudflare(previousUrl);
+  }
+
+  invalidateCache("about:");
+  res.json({
+    status: "success",
+    target,
+    url: resolveStoredImageUrl(uploaded.url),
+    key: uploaded.key,
+    storage: uploaded.storage,
+  });
+}
+
+export async function resetAboutImage(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const target = parseAboutTarget(req.params.target);
+  await ensureHeroColumns();
+
+  const previousRows = await query<AboutImagesRow>(
+    `SELECT about_brand_image_url, about_founder_image_url
+       FROM site_settings
+      WHERE id = 1`,
+  );
+  const previousUrl =
+    target === "brand"
+      ? (previousRows[0]?.about_brand_image_url ?? null)
+      : (previousRows[0]?.about_founder_image_url ?? null);
+
+  if (target === "brand") {
+    await execute(
+      `UPDATE site_settings
+          SET about_brand_image_url = NULL,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = 1`,
+    );
+  } else {
+    await execute(
+      `UPDATE site_settings
+          SET about_founder_image_url = NULL,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = 1`,
+    );
+  }
+
+  if (previousUrl) {
+    void deleteFromCloudflare(previousUrl);
+  }
+
+  invalidateCache("about:");
+  res.json({
+    status: "success",
+    message: "Restored default image.",
+    target,
+  });
 }
 
 function formatHeroSettings(row?: Partial<HeroSettingsRow> | null) {
@@ -400,7 +555,9 @@ export async function listMedia(req: Request, res: Response): Promise<void> {
       ? "products/"
       : rawFolder === "hero"
         ? "hero/"
-        : undefined;
+        : rawFolder === "about"
+          ? "about/"
+          : undefined;
 
   const result = await listCloudflareMedia(prefix, 100);
   res.json({

@@ -61,6 +61,11 @@ function DashboardInner() {
   const [heroPreviewUrl, setHeroPreviewUrl] = useState(
     "/assets/hero_banner.jpg",
   );
+  const [brandImageUrl, setBrandImageUrl] = useState<string | null>(null);
+  const [founderImageUrl, setFounderImageUrl] = useState<string | null>(null);
+  const [uploadingAboutTarget, setUploadingAboutTarget] = useState<
+    "brand" | "founder" | null
+  >(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [error, setError] = useState(false);
 
@@ -69,8 +74,14 @@ function DashboardInner() {
       api.get<never>("/admin/dashboard"),
       api.get<AdminUser[]>("/admin/users"),
       api.get<never>("/hero-image").catch(() => null),
+      api
+        .get<{
+          brand_image_url?: string | null;
+          founder_image_url?: string | null;
+        }>("/about-images")
+        .catch(() => null),
     ])
-      .then(([dash, usr, heroRes]) => {
+      .then(([dash, usr, heroRes, aboutRes]) => {
         setData(dash as unknown as Dashboard);
         setUsers((usr.data as AdminUser[]) ?? []);
         const s = (
@@ -87,9 +98,102 @@ function DashboardInner() {
             assetUrl(rawUrl.trim()) || "/assets/hero_banner.jpg",
           );
         }
+        const aboutData = aboutRes?.data;
+        setBrandImageUrl(
+          aboutData?.brand_image_url
+            ? assetUrl(aboutData.brand_image_url)
+            : null,
+        );
+        setFounderImageUrl(
+          aboutData?.founder_image_url
+            ? assetUrl(aboutData.founder_image_url)
+            : null,
+        );
       })
       .catch(() => setError(true));
   }, []);
+
+  async function handleAboutImageUpload(
+    target: "brand" | "founder",
+    file: File,
+  ) {
+    const label =
+      target === "brand" ? "Brand Heritage image" : "Founder Portrait image";
+    try {
+      setUploadingAboutTarget(target);
+      const optimized = await optimizeImageWithStats(file, {
+        maxWidth: 1600,
+        maxHeight: 2000,
+        quality: 0.85,
+        webpOnly: autoWebp,
+      });
+
+      if (autoWebp && !optimized.isWebp) {
+        showToast(
+          "Your browser could not encode this image to WebP. Please upload a WebP image or uncheck Auto-WebP.",
+          "error",
+        );
+        return;
+      }
+
+      const form = new FormData();
+      form.append("target", target);
+      if (autoWebp) {
+        form.append("webp_only", "true");
+      }
+      form.append("file", optimized.file);
+      const res = await api.post<never>("/admin/upload-about-image", form);
+      const newUrl = (res as unknown as { url?: string }).url;
+      if (newUrl) {
+        const resolved = assetUrl(newUrl) || newUrl;
+        if (target === "brand") setBrandImageUrl(resolved);
+        else setFounderImageUrl(resolved);
+      }
+      try {
+        window.localStorage.removeItem("tb_cache_about_images_v1");
+      } catch {
+        // Ignore storage errors
+      }
+      const savedNote =
+        autoWebp && optimized.originalBytes > optimized.finalBytes
+          ? ` (${formatBytes(optimized.originalBytes)} → ${formatBytes(optimized.finalBytes)})`
+          : "";
+      showToast(
+        autoWebp
+          ? `${label} uploaded as WebP!${savedNote}`
+          : `${label} updated!`,
+        "success",
+      );
+    } catch (err) {
+      showToast((err as Error).message || "Upload failed.", "error");
+    } finally {
+      setUploadingAboutTarget(null);
+    }
+  }
+
+  async function handleAboutImageReset(target: "brand" | "founder") {
+    const label =
+      target === "brand" ? "Brand Heritage image" : "Founder Portrait image";
+    try {
+      setUploadingAboutTarget(target);
+      await api.del(`/admin/about-image/${target}`);
+      if (target === "brand") setBrandImageUrl(null);
+      else setFounderImageUrl(null);
+      try {
+        window.localStorage.removeItem("tb_cache_about_images_v1");
+      } catch {
+        // Ignore storage errors
+      }
+      showToast(`${label} restored to default.`, "success");
+    } catch (err) {
+      showToast(
+        (err as Error).message || "Could not restore default image.",
+        "error",
+      );
+    } finally {
+      setUploadingAboutTarget(null);
+    }
+  }
 
   async function updateDispatchStatus(
     orderId: number,
@@ -419,6 +523,149 @@ function DashboardInner() {
                     : "Uploading horizontal cover to Cloudflare R2…"}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+
+        <div className="about-admin-section">
+          <h2 className="sec-head">About &amp; Founder Page Images</h2>
+          <div className="about-admin-grid">
+            {/* Option 1: Brand Heritage Image */}
+            <div className="hero-admin-card">
+              <div className="about-admin-head">
+                <div>
+                  <label className="hero-admin-label">
+                    Option 1 · About the Brand
+                  </label>
+                  <p className="hero-admin-hint" style={{ marginBottom: 0 }}>
+                    Displayed alongside the brand philosophy section on{" "}
+                    <code>/about</code>.
+                  </p>
+                </div>
+                {brandImageUrl && (
+                  <button
+                    type="button"
+                    className="about-reset-btn"
+                    disabled={uploadingAboutTarget === "brand"}
+                    onClick={() => void handleAboutImageReset("brand")}
+                  >
+                    Restore Default
+                  </button>
+                )}
+              </div>
+
+              <div className="about-admin-preview">
+                <img
+                  src={brandImageUrl || "/assets/brand_heritage.png"}
+                  alt="About the Brand preview"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              <div className="hero-admin-upload-row">
+                <label className="webp-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={autoWebp}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAutoWebp(next);
+                      setAutoWebpEnabled(next);
+                    }}
+                  />
+                  <span>
+                    Auto-convert upload to WebP only (smaller size &amp; faster
+                    loading)
+                  </span>
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingAboutTarget === "brand"}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    await handleAboutImageUpload("brand", file);
+                    e.target.value = "";
+                  }}
+                />
+                {uploadingAboutTarget === "brand" && (
+                  <div className="hero-admin-uploading">
+                    {autoWebp
+                      ? "Converting image to WebP & uploading to Cloudflare R2…"
+                      : "Uploading image to Cloudflare R2…"}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Option 2: Founder Portrait Image */}
+            <div className="hero-admin-card">
+              <div className="about-admin-head">
+                <div>
+                  <label className="hero-admin-label">
+                    Option 2 · The Founder Portrait
+                  </label>
+                  <p className="hero-admin-hint" style={{ marginBottom: 0 }}>
+                    Displayed in the founder section (<code>#founder</code>) on{" "}
+                    <code>/about</code>.
+                  </p>
+                </div>
+                {founderImageUrl && (
+                  <button
+                    type="button"
+                    className="about-reset-btn"
+                    disabled={uploadingAboutTarget === "founder"}
+                    onClick={() => void handleAboutImageReset("founder")}
+                  >
+                    Restore Default
+                  </button>
+                )}
+              </div>
+
+              <div className="about-admin-preview">
+                <img
+                  src={founderImageUrl || "/assets/founder.png"}
+                  alt="Founder Portrait preview"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              <div className="hero-admin-upload-row">
+                <label className="webp-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={autoWebp}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAutoWebp(next);
+                      setAutoWebpEnabled(next);
+                    }}
+                  />
+                  <span>
+                    Auto-convert upload to WebP only (smaller size &amp; faster
+                    loading)
+                  </span>
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingAboutTarget === "founder"}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    await handleAboutImageUpload("founder", file);
+                    e.target.value = "";
+                  }}
+                />
+                {uploadingAboutTarget === "founder" && (
+                  <div className="hero-admin-uploading">
+                    {autoWebp
+                      ? "Converting image to WebP & uploading to Cloudflare R2…"
+                      : "Uploading image to Cloudflare R2…"}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

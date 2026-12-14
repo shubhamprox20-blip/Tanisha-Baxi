@@ -233,3 +233,15 @@ router.put(
   asyncHandler(misc.updateHeroSettings),
 );
 router.get("/hero-image", asyncHandler(misc.getHeroImage));
+router.get("/about-images", asyncHandler(misc.getAboutImages));
+router.post(
+  "/admin/upload-about-image",
+  requireAdmin,
+  uploadImage.single("file"),
+  asyncHandler(misc.uploadAboutImage),
+);
+router.delete(
+  "/admin/about-image/:target",
+  requireAdmin,
+  asyncHandler(misc.resetAboutImage),
+);

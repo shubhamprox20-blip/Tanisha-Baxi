@@ -6,8 +6,32 @@ import { usePageStyle } from "../hooks/usePageStyle";
 import { useThemeToggle } from "../hooks/useTheme";
 import { useAuth } from "../context/AuthContext";
 import { useStore } from "../context/StoreContext";
+import { api, assetUrl } from "../lib/api";
 import { showToast } from "../lib/toast";
 import { Drawers } from "../components/storefront/Drawers";
+
+const ABOUT_IMAGES_CACHE_KEY = "tb_cache_about_images_v1";
+const DEFAULT_BRAND_IMAGE = "/assets/brand_heritage.png";
+const DEFAULT_FOUNDER_IMAGE = "/assets/founder.png";
+
+function readCachedAboutImages(): { brand: string; founder: string } {
+  try {
+    const raw = window.localStorage.getItem(ABOUT_IMAGES_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        brand?: string;
+        founder?: string;
+      };
+      return {
+        brand: parsed.brand || DEFAULT_BRAND_IMAGE,
+        founder: parsed.founder || DEFAULT_FOUNDER_IMAGE,
+      };
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return { brand: DEFAULT_BRAND_IMAGE, founder: DEFAULT_FOUNDER_IMAGE };
+}
 
 export function About() {
   usePageStyle(homeCss, "tb-home-style");
@@ -23,9 +47,55 @@ export function About() {
   const [favsOpen, setFavsOpen] = useState(false);
   const [userDropdown, setUserDropdown] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+  const [aboutImages, setAboutImages] = useState<{
+    brand: string;
+    founder: string;
+  }>(() => readCachedAboutImages());
 
   useEffect(() => {
     window.scrollTo(0, 0);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadAboutImages() {
+      try {
+        const res = await api.get<{
+          brand_image_url?: string | null;
+          founder_image_url?: string | null;
+        }>("/about-images");
+        if (!active) return;
+        const payload = res.data;
+        const next = {
+          brand:
+            typeof payload?.brand_image_url === "string" &&
+            payload.brand_image_url.trim()
+              ? assetUrl(payload.brand_image_url.trim()) || DEFAULT_BRAND_IMAGE
+              : DEFAULT_BRAND_IMAGE,
+          founder:
+            typeof payload?.founder_image_url === "string" &&
+            payload.founder_image_url.trim()
+              ? assetUrl(payload.founder_image_url.trim()) ||
+                DEFAULT_FOUNDER_IMAGE
+              : DEFAULT_FOUNDER_IMAGE,
+        };
+        setAboutImages(next);
+        try {
+          window.localStorage.setItem(
+            ABOUT_IMAGES_CACHE_KEY,
+            JSON.stringify(next),
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      } catch {
+        // Keep cached or default images if API fails
+      }
+    }
+    void loadAboutImages();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -302,9 +372,10 @@ export function About() {
             <div className="about-brand-media">
               <div className="about-brand-frame">
                 <img
-                  src="/assets/brand_heritage.png"
+                  src={aboutImages.brand}
                   alt="Tanesha Baxi Brand Heritage"
                   loading="eager"
+                  referrerPolicy="no-referrer"
                 />
               </div>
             </div>
@@ -321,9 +392,10 @@ export function About() {
             <div className="about-founder-media">
               <div className="about-founder-frame">
                 <img
-                  src="/assets/founder.png"
+                  src={aboutImages.founder}
                   alt="Tanesha Baxi"
                   loading="eager"
+                  referrerPolicy="no-referrer"
                 />
                 <div className="fglow" aria-hidden="true" />
               </div>
