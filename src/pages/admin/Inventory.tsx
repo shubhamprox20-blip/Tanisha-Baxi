@@ -120,6 +120,10 @@ function InventoryInner() {
     ...EMPTY_CATEGORY,
   });
   const [catSlugTouched, setCatSlugTouched] = useState(false);
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<number | null>(
+    null,
+  );
+  const [deletingCatId, setDeletingCatId] = useState<number | null>(null);
 
   async function load() {
     try {
@@ -531,6 +535,7 @@ function InventoryInner() {
 
   // ── Category modal handlers ───────────────────────────────────────────────
   function openAddCategory() {
+    setConfirmDeleteCatId(null);
     setEditingCatId(null);
     const nextOrder =
       categories.length > 0
@@ -542,6 +547,7 @@ function InventoryInner() {
   }
 
   function openEditCategory(c: Category) {
+    setConfirmDeleteCatId(null);
     setEditingCatId(c.id);
     setCatForm({
       label: c.label,
@@ -586,19 +592,32 @@ function InventoryInner() {
   }
 
   async function removeCategory(c: Category) {
-    if (
-      !window.confirm(
-        `Delete category "${c.label}"? Products in this category will remain in inventory.`,
-      )
-    )
-      return;
+    if (deletingCatId === c.id) return;
+    setDeletingCatId(c.id);
+    setConfirmDeleteCatId(null);
     try {
       await api.del(`/categories/${c.id}`);
-      showToast("Category deleted successfully");
-      await load();
-      await syncStorefront();
+      const slugLower = c.slug.toLowerCase();
+      setCategories((prev) => prev.filter((item) => item.id !== c.id));
+      setProducts((prev) =>
+        prev
+          ? prev.map((p) => {
+              const tokens = splitTokens(p.filters);
+              if (!tokens.includes(slugLower)) return p;
+              return {
+                ...p,
+                filters: tokens.filter((t) => t !== slugLower).join(" "),
+              };
+            })
+          : prev,
+      );
+      setSelectedGroupKey((prev) => (prev === c.slug ? "all" : prev));
+      showToast(`Category "${c.label}" deleted`);
+      await Promise.all([load(), syncStorefront()]);
     } catch (err) {
       showToast((err as Error).message, "error");
+    } finally {
+      setDeletingCatId(null);
     }
   }
 
@@ -829,6 +848,8 @@ function InventoryInner() {
               const count = products.filter((p) =>
                 splitTokens(p.filters).includes(c.slug.toLowerCase()),
               ).length;
+              const isConfirming = confirmDeleteCatId === c.id;
+              const isDeleting = deletingCatId === c.id;
               return (
                 <div className="cat-card" key={c.id}>
                   <div className="cat-card-top">
@@ -842,20 +863,45 @@ function InventoryInner() {
                     </span>
                   </div>
                   <div className="cat-actions">
-                    <button
-                      type="button"
-                      className="btn-submit"
-                      onClick={() => openEditCategory(c)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-cancel"
-                      onClick={() => removeCategory(c)}
-                    >
-                      Delete
-                    </button>
+                    {isConfirming ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-danger-confirm"
+                          disabled={isDeleting}
+                          onClick={() => void removeCategory(c)}
+                        >
+                          {isDeleting ? "Deleting…" : "Confirm Delete"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-cancel"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeleteCatId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-submit"
+                          disabled={isDeleting}
+                          onClick={() => openEditCategory(c)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-cancel"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeleteCatId(c.id)}
+                        >
+                          {isDeleting ? "Deleting…" : "Delete"}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );

@@ -534,11 +534,32 @@ tr:last-child td {
 }
 
 .cat-actions .btn-submit,
-.cat-actions .btn-cancel {
+.cat-actions .btn-cancel,
+.cat-actions .btn-danger-confirm {
   flex: 1;
   padding: 0.42rem 0.75rem;
   font-size: 0.78rem;
   text-align: center;
+}
+
+.cat-actions .btn-danger-confirm {
+  background: #990000;
+  color: #fff;
+  border: 1px solid #990000;
+  border-radius: 20px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.cat-actions .btn-danger-confirm:hover:not(:disabled) {
+  background: #b51212;
+  border-color: #b51212;
+}
+
+.cat-actions button:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .cat-chips {

@@ -672,6 +672,9 @@ function memQuery(
   }
 
   // ── Categories ──
+  if (s.startsWith("SELECT COUNT(*) AS count FROM categories")) {
+    return { rowCount: 1, rows: [{ count: mem.categories.length }] };
+  }
   if (s.includes("FROM categories ORDER BY sort_order ASC")) {
     const rows = [...mem.categories]
       .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)

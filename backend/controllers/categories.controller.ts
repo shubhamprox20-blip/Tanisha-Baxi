@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { execute, isMemoryMode, query } from "../db/pool.js";
+import { execute, isMemoryMode, query, withTransaction } from "../db/pool.js";
 import { ApiError } from "../utils/ApiError.js";
 import {
   getCached,
@@ -15,27 +15,49 @@ export interface CategoryRow {
 }
 
 let categoriesReady = false;
+let categoriesInitPromise: Promise<void> | null = null;
+
+function parseCategoryId(raw: string): number {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw ApiError.badRequest("Invalid category ID");
+  }
+  return id;
+}
 
 async function ensureCategoriesTable(): Promise<void> {
   if (categoriesReady || isMemoryMode()) return;
-  await execute(`
-    CREATE TABLE IF NOT EXISTS categories (
-      id SERIAL PRIMARY KEY,
-      slug VARCHAR(80) NOT NULL UNIQUE,
-      label VARCHAR(120) NOT NULL,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-  await execute(`
-    INSERT INTO categories (slug, label, sort_order) VALUES
-      ('featured', 'Featured', 1),
-      ('cherry', 'Tops', 2),
-      ('sage', 'Bottoms', 3),
-      ('dust', 'Add Ons', 4)
-    ON CONFLICT (slug) DO NOTHING
-  `);
-  categoriesReady = true;
+  if (categoriesInitPromise) return categoriesInitPromise;
+
+  categoriesInitPromise = (async () => {
+    await execute(`
+      CREATE TABLE IF NOT EXISTS categories (
+        id SERIAL PRIMARY KEY,
+        slug VARCHAR(80) NOT NULL UNIQUE,
+        label VARCHAR(120) NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    const countRows = await query<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM categories",
+    );
+    if (Number(countRows[0]?.count ?? 0) === 0) {
+      await execute(`
+        INSERT INTO categories (slug, label, sort_order) VALUES
+          ('featured', 'Featured', 1),
+          ('cherry', 'Tops', 2),
+          ('sage', 'Bottoms', 3),
+          ('dust', 'Add Ons', 4)
+        ON CONFLICT (slug) DO NOTHING
+      `);
+    }
+    categoriesReady = true;
+  })().finally(() => {
+    categoriesInitPromise = null;
+  });
+
+  return categoriesInitPromise;
 }
 
 function toSlug(input: string): string {
@@ -59,10 +81,7 @@ export async function listCategories(
   _req: Request,
   res: Response,
 ): Promise<void> {
-  res.setHeader(
-    "Cache-Control",
-    "public, max-age=30, stale-while-revalidate=120",
-  );
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   const cached = getCached<CategoryRow[]>("categories:all");
   if (cached) {
     res.json({ status: "success", data: cached });
@@ -80,6 +99,7 @@ export async function createCategory(
   req: Request,
   res: Response,
 ): Promise<void> {
+  await ensureCategoriesTable();
   const b = req.body as { label: string; slug?: string; sort_order?: number };
   const slug = toSlug(b.slug && b.slug.trim() ? b.slug : b.label);
   if (!slug) {
@@ -101,20 +121,19 @@ export async function createCategory(
     [slug, b.label.trim(), b.sort_order ?? 0],
   );
   invalidateCache("categories:");
-  res
-    .status(201)
-    .json({
-      status: "success",
-      message: "Category added successfully",
-      data: rows[0],
-    });
+  res.status(201).json({
+    status: "success",
+    message: "Category added successfully",
+    data: rows[0],
+  });
 }
 
 export async function updateCategory(
   req: Request,
   res: Response,
 ): Promise<void> {
-  const id = Number(req.params.id);
+  await ensureCategoriesTable();
+  const id = parseCategoryId(req.params.id);
   const existingRows = await query<CategoryRow>(
     "SELECT id, slug, label, sort_order FROM categories WHERE id = $1",
     [id],
@@ -178,32 +197,38 @@ export async function deleteCategory(
   req: Request,
   res: Response,
 ): Promise<void> {
-  const id = Number(req.params.id);
-  const existingRows = await query<CategoryRow>(
-    "SELECT id, slug, label, sort_order FROM categories WHERE id = $1",
-    [id],
-  );
-  if (existingRows.length === 0) {
-    throw ApiError.notFound("Category not found");
-  }
-  const cat = existingRows[0];
+  await ensureCategoriesTable();
+  const id = parseCategoryId(req.params.id);
 
-  await execute("DELETE FROM categories WHERE id = $1", [id]);
-
-  // Cleanly detach the deleted category token from products without touching other tags.
-  const products = await query<{ id: number; filters: string }>(
-    "SELECT id, name, meta, description, price, filters, img, stock FROM products ORDER BY id ASC",
-  );
-  for (const p of products) {
-    const tokens = splitFilterTokens(p.filters);
-    if (tokens.includes(cat.slug)) {
-      const remaining = tokens.filter((t) => t !== cat.slug);
-      await execute("UPDATE products SET filters = $1 WHERE id = $2", [
-        remaining.join(" "),
-        p.id,
-      ]);
+  await withTransaction(async (client) => {
+    const existingRes = await client.query(
+      "SELECT id, slug, label, sort_order FROM categories WHERE id = $1",
+      [id],
+    );
+    const existingRows = existingRes.rows as CategoryRow[];
+    if (existingRows.length === 0) {
+      throw ApiError.notFound("Category not found");
     }
-  }
+    const cat = existingRows[0];
+
+    await client.query("DELETE FROM categories WHERE id = $1", [id]);
+
+    // Cleanly detach the deleted category token from products without touching other tags.
+    const productsRes = await client.query(
+      "SELECT id, name, meta, description, price, filters, img, stock FROM products ORDER BY id ASC",
+    );
+    const products = productsRes.rows as Array<{ id: number; filters: string }>;
+    for (const p of products) {
+      const tokens = splitFilterTokens(p.filters ?? "");
+      if (tokens.includes(cat.slug)) {
+        const remaining = tokens.filter((t) => t !== cat.slug);
+        await client.query("UPDATE products SET filters = $1 WHERE id = $2", [
+          remaining.join(" "),
+          p.id,
+        ]);
+      }
+    }
+  });
 
   invalidateCache("categories:");
   invalidateCache("products:");

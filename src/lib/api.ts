@@ -62,8 +62,10 @@ async function request<T = unknown>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
+  const method = (options.method ?? "GET").toUpperCase();
   const res = await fetch(`${BASE}/api${path}`, {
     ...options,
+    cache: options.cache ?? (method === "GET" ? "no-store" : undefined),
     credentials: "include",
     headers,
   });
